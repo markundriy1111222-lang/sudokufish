@@ -295,3 +295,15 @@ function loadSample() {
   hintCell = -1;
   analyzePosition();
   document.getElementById('engine-output').textContent = 'Загружен этюд «AI Escargot» (Сложность: Гроссмейстер)';
+render();
+}
+function clearBoard() {
+grid.fill(0); given.fill(false); hintCell = -1;
+document.getElementById('stat-time').textContent = 'Время: 0.0 мс';
+document.getElementById('stat-nodes').textContent = 'Узлы: 0';
+document.getElementById('stat-status').textContent = 'Очищено';
+document.getElementById('elo-badge').textContent = 'ELO: —';
+document.getElementById('engine-output').textContent = 'Поле очищено. Сфоткай или введи задачу.';
+render();
+}
+initUI();
