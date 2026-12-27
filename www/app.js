@@ -283,3 +283,192 @@ async function processSudokuImage(sourceCanvas) {
     out.textContent = '❌ Проверь интернет для загрузки нейросети';
   }
 }
+function findHiddenSingle(board) {
+  const units = [];
+  for (let r = 0; r < 9; r++) {
+    const row = [], col = [];
+    for (let c = 0; c < 9; c++) {
+      row.push(r * 9 + c);
+      col.push(c * 9 + r);
+    }
+    units.push(row, col);
+  }
+  for (let br = 0; br < 3; br++) {
+    for (let bc = 0; bc < 3; bc++) {
+      const box = [];
+      for (let i = 0; i < 9; i++) {
+        box.push((br * 3 + Math.floor(i / 3)) * 9 + (bc * 3 + (i % 3)));
+      }
+      units.push(box);
+    }
+  }
+
+  for (const unit of units) {
+    for (let num = 1; num <= 9; num++) {
+      if (unit.some(idx => board[idx] === num)) continue;
+      let targetIdx = -1, count = 0;
+      for (const idx of unit) {
+        if (board[idx] === 0 && isValid(board, idx, num)) {
+          targetIdx = idx;
+          count++;
+          if (count > 1) break;
+        }
+      }
+      if (count === 1) return { idx: targetIdx, num };
+    }
+  }
+  return null;
+}
+
+function solveEngine(board) {
+  let nodes = 0;
+
+  function propagate(b) {
+    let changed = true;
+    while (changed) {
+      changed = false;
+      for (let i = 0; i < 81; i++) {
+        if (b[i] === 0) {
+          const cands = getCandidates(b, i);
+          if (cands.length === 0) return false;
+          if (cands.length === 1) {
+            b[i] = cands[0];
+            changed = true;
+          }
+        }
+      }
+      if (!changed) {
+        const hs = findHiddenSingle(b);
+        if (hs) {
+          b[hs.idx] = hs.num;
+          changed = true;
+        }
+      }
+    }
+    return true;
+  }
+
+  function search(currentBoard) {
+    nodes++;
+    const b = [...currentBoard];
+    if (!propagate(b)) return null;
+
+    let minCands = null, bestIdx = -1;
+    for (let i = 0; i < 81; i++) {
+      if (b[i] === 0) {
+        const cands = getCandidates(b, i);
+        if (cands.length === 0) return null;
+        if (!minCands || cands.length < minCands.length) {
+          minCands = cands;
+          bestIdx = i;
+          if (cands.length === 2) break;
+        }
+      }
+    }
+
+    if (bestIdx === -1) return b;
+
+    for (const num of minCands) {
+      b[bestIdx] = num;
+      const result = search(b);
+      if (result) return result;
+    }
+    return null;
+  }
+
+  const solution = search(board);
+  return { solved: !!solution, board: solution, nodes };
+}
+
+function analyzePosition() {
+  if (hasConflicts()) {
+    document.getElementById('stat-status').textContent = 'Ошибка!';
+    document.getElementById('engine-output').textContent = '⚠️ Конфликт цифр (поправь красные клетки)';
+    return;
+  }
+  const empty = grid.filter(x => x === 0).length;
+  document.getElementById('elo-badge').textContent = `ELO: ~${Math.min(3200, 800 + empty * 32)}`;
+  document.getElementById('stat-status').textContent = 'Валидно';
+}
+
+function solveFull() {
+  if (hasConflicts()) return analyzePosition();
+  const t0 = performance.now();
+  const res = solveEngine(grid);
+  const t1 = performance.now();
+
+  document.getElementById('stat-time').textContent = `Время: ${(t1 - t0).toFixed(2)} мс`;
+  document.getElementById('stat-nodes').textContent = `Узлы: ${res.nodes}`;
+
+  if (res.solved) {
+    grid = res.board;
+    document.getElementById('stat-status').textContent = 'Мат (Решено)';
+    document.getElementById('engine-output').textContent = `✅ Лучшая линия найдена за ${res.nodes} узлов`;
+    render();
+  } else {
+    document.getElementById('stat-status').textContent = 'Нет решения';
+    document.getElementById('engine-output').textContent = '❌ Позиция не имеет решения';
+  }
+}
+
+function stepHint() {
+  if (hasConflicts()) return analyzePosition();
+
+  for (let i = 0; i < 81; i++) {
+    if (grid[i] === 0) {
+      const cands = getCandidates(grid, i);
+      if (cands.length === 1) {
+        grid[i] = cands[0]; hintCell = i; selected = i;
+        const r = Math.floor(i / 9) + 1, c = (i % 9) + 1;
+        document.getElementById('engine-output').textContent = `💡 Лучший ход: R${r}C${c} = ${cands[0]} (Единственный кандидат)`;
+        render(); return;
+      }
+    }
+  }
+
+  const hs = findHiddenSingle(grid);
+  if (hs) {
+    grid[hs.idx] = hs.num; hintCell = hs.idx; selected = hs.idx;
+    const r = Math.floor(hs.idx / 9) + 1, c = (hs.idx % 9) + 1;
+    document.getElementById('engine-output').textContent = `🎯 Логический ход: R${r}C${c} = ${hs.num} (Скрытый одиночка)`;
+    render(); return;
+  }
+
+  const t0 = performance.now();
+  const res = solveEngine(grid);
+  const t1 = performance.now();
+  if (res.solved) {
+    for (let i = 0; i < 81; i++) {
+      if (grid[i] === 0) {
+        grid[i] = res.board[i]; hintCell = i; selected = i;
+        const r = Math.floor(i / 9) + 1, c = (i % 9) + 1;
+        document.getElementById('stat-time').textContent = `Время: ${(t1 - t0).toFixed(2)} мс`;
+        document.getElementById('stat-nodes').textContent = `Узлы: ${res.nodes}`;
+        document.getElementById('engine-output').textContent = `🔥 Форсированный ход: R${r}C${c} = ${res.board[i]}`;
+        render(); return;
+      }
+    }
+  }
+}
+
+function loadSample() {
+  const sample = "100007090030020008009600500005300900010080002600004000300000010040000007007000300";
+  grid = sample.split('').map(Number);
+  given = grid.map(x => x !== 0);
+  hintCell = -1;
+  analyzePosition();
+  document.getElementById('engine-output').textContent = 'Загружен этюд «AI Escargot» (Сложность: Гроссмейстер)';
+  render();
+}
+
+function clearBoard() {
+  grid.fill(0); given.fill(false); hintCell = -1;
+  document.getElementById('stat-time').textContent = 'Время: 0.0 мс';
+  document.getElementById('stat-nodes').textContent = 'Узлы: 0';
+  document.getElementById('stat-status').textContent = 'Очищено';
+  document.getElementById('elo-badge').textContent = 'ELO: —';
+  document.getElementById('engine-output').textContent = 'Поле очищено. Сфоткай или введи задачу.';
+  render();
+}
+
+initUI();
