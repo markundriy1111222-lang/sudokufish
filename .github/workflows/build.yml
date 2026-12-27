@@ -20,7 +20,7 @@ jobs:
           cp -r www/* app/www/
           cd app
           cordova platform add android
-          sed -i 's|</widget>|<platform name="android"><config-file parent="/manifest" target="AndroidManifest.xml" xmlns:android="http://android.com"><uses-permission android:name="android.permission.CAMERA" /></config-file></platform></widget>|' config.xml
+          sed -i 's|</widget>|<preference name="AutoHideSplashScreen" value="true" /><preference name="SplashScreenDelay" value="300" /><access origin="*" /><allow-navigation href="*" /><platform name="android"><config-file parent="/manifest" target="AndroidManifest.xml" xmlns:android="http://android.com"><uses-permission android:name="android.permission.CAMERA" /></config-file></platform></widget>|' config.xml
           cordova build android
       - uses: actions/upload-artifact@v4
         with:
