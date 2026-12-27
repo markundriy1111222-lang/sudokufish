@@ -205,3 +205,121 @@ function warpGrid(src, c, sz) {
   }
   ctx.putImageData(img, 0, 0); return out;
 }
+async function processSudokuImage(src) {
+  const out = document.getElementById('engine-output');
+  document.getElementById('stat-status').textContent = 'Ищу сетку...';
+  out.textContent = '⏳ Ищу судоку на фото и выпрямляю сетку...';
+  try {
+    const corners = findSudokuCorners(src.getContext('2d'), src.width, src.height);
+    const aligned = warpGrid(src, corners, 630);
+    const worker = await Tesseract.createWorker('eng');
+    await worker.setParameters({ tessedit_char_whitelist: '123456789', tessedit_pageseg_mode: '10' });
+    const rawW = 48, cellCv = document.createElement('canvas'); cellCv.width = rawW; cellCv.height = rawW;
+    const cCtx = cellCv.getContext('2d'), ocrCv = document.createElement('canvas'); ocrCv.width = 92; ocrCv.height = 92;
+    const oCtx = ocrCv.getContext('2d'), newGrid = Array(81).fill(0);
+    let cnt = 0;
+    for (let i = 0; i < 81; i++) {
+      const r = (i / 9) | 0, c = i % 9;
+      cCtx.drawImage(aligned, c * 70 + 11, r * 70 + 11, rawW, rawW, 0, 0, rawW, rawW);
+      const id = cCtx.getImageData(0, 0, rawW, rawW), d = id.data;
+      let minL = 255, maxL = 0;
+      for (let p = 0; p < d.length; p += 4) { const l = 0.299 * d[p] + 0.587 * d[p + 1] + 0.114 * d[p + 2]; if (l < minL) minL = l; if (l > maxL) maxL = l; }
+      if (maxL - minL > 45) {
+        const th = minL + (maxL - minL) * 0.48; let dp = 0;
+        for (let y = 0; y < rawW; y++) for (let x = 0; x < rawW; x++) {
+          const p = (y * rawW + x) * 4, l = 0.299 * d[p] + 0.587 * d[p + 1] + 0.114 * d[p + 2];
+          const bin = (x >= 2 && y >= 2 && x < rawW - 2 && y < rawW - 2 && l < th) ? 0 : 255;
+          if (bin === 0) dp++; d[p] = d[p + 1] = d[p + 2] = bin;
+        }
+        cCtx.putImageData(id, 0, 0);
+        if (dp / (rawW * rawW) > 0.035 && dp / (rawW * rawW) < 0.42) {
+          oCtx.fillStyle = '#fff'; oCtx.fillRect(0, 0, 92, 92); oCtx.drawImage(cellCv, 8, 8, 76, 76);
+          const { data: { text, confidence } } = await worker.recognize(ocrCv);
+          const num = parseInt(text.trim(), 10);
+          if (num >= 1 && num <= 9 && confidence > 45) { newGrid[i] = num; cnt++; }
+        }
+      }
+      out.textContent = `⏳ Распознавание: ${Math.round(((i + 1) / 81) * 100)}%`;
+    }
+    await worker.terminate();
+    grid = newGrid; given = grid.map(x => x !== 0); hintCell = -1; analyzePosition(); render();
+    out.textContent = `✅ Считано цифр: ${cnt}. Проверь ошибки и жми «Решить»!`;
+  } catch (e) { document.getElementById('stat-status').textContent = 'Ошибка OCR'; out.textContent = '❌ Проверь интернет для загрузки нейросети'; }
+}
+
+function findHiddenSingle(b) {
+  const units = [];
+  for (let r = 0; r < 9; r++) { const row = [], col = []; for (let c = 0; c < 9; c++) { row.push(r * 9 + c); col.push(c * 9 + r); } units.push(row, col); }
+  for (let br = 0; br < 3; br++) for (let bc = 0; bc < 3; bc++) { const box = []; for (let i = 0; i < 9; i++) box.push((br * 3 + ((i / 3) | 0)) * 9 + (bc * 3 + (i % 3))); units.push(box); }
+  for (const u of units) for (let num = 1; num <= 9; num++) {
+    if (u.some(idx => b[idx] === num)) continue;
+    let tIdx = -1, cnt = 0;
+    for (const idx of u) if (b[idx] === 0 && isValid(b, idx, num)) { tIdx = idx; cnt++; if (cnt > 1) break; }
+    if (cnt === 1) return { idx: tIdx, num };
+  }
+  return null;
+}
+
+function solveEngine(board) {
+  let nodes = 0;
+  function prop(b) {
+    let ch = true;
+    while (ch) {
+      ch = false;
+      for (let i = 0; i < 81; i++) if (b[i] === 0) { const c = getCandidates(b, i); if (!c.length) return false; if (c.length === 1) { b[i] = c[0]; ch = true; } }
+      if (!ch) { const hs = findHiddenSingle(b); if (hs) { b[hs.idx] = hs.num; ch = true; } }
+    }
+    return true;
+  }
+  function search(cb) {
+    nodes++; const b = [...cb]; if (!prop(b)) return null;
+    let mc = null, bi = -1;
+    for (let i = 0; i < 81; i++) if (b[i] === 0) { const c = getCandidates(b, i); if (!c.length) return null; if (!mc || c.length < mc.length) { mc = c; bi = i; if (c.length === 2) break; } }
+    if (bi === -1) return b;
+    for (const num of mc) { b[bi] = num; const res = search(b); if (res) return res; }
+    return null;
+  }
+  const sol = search(board); return { solved: !!sol, board: sol, nodes };
+}
+
+function analyzePosition() {
+  if (hasConflicts()) { document.getElementById('stat-status').textContent = 'Ошибка!'; document.getElementById('engine-output').textContent = '⚠️ Конфликт цифр (поправь красные клетки)'; return; }
+  document.getElementById('elo-badge').textContent = `ELO: ~${Math.min(3200, 800 + grid.filter(x => x === 0).length * 32)}`;
+  document.getElementById('stat-status').textContent = 'Валидно';
+}
+
+function solveFull() {
+  if (hasConflicts()) return analyzePosition();
+  const t0 = performance.now(), res = solveEngine(grid), t1 = performance.now();
+  document.getElementById('stat-time').textContent = `Время: ${(t1 - t0).toFixed(2)} мс`;
+  document.getElementById('stat-nodes').textContent = `Узлы: ${res.nodes}`;
+  if (res.solved) { grid = res.board; document.getElementById('stat-status').textContent = 'Мат (Решено)'; document.getElementById('engine-output').textContent = `✅ Лучшая линия найдена за ${res.nodes} узлов`; render(); }
+  else { document.getElementById('stat-status').textContent = 'Нет решения'; document.getElementById('engine-output').textContent = '❌ Позиция не имеет решения'; }
+}
+
+function stepHint() {
+  if (hasConflicts()) return analyzePosition();
+  for (let i = 0; i < 81; i++) if (grid[i] === 0) { const c = getCandidates(grid, i); if (c.length === 1) { grid[i] = c[0]; hintCell = i; selected = i; document.getElementById('engine-output').textContent = `💡 Лучший ход: R${((i / 9) | 0) + 1}C${(i % 9) + 1} = ${c[0]} (Единственный кандидат)`; render(); return; } }
+  const hs = findHiddenSingle(grid);
+  if (hs) { grid[hs.idx] = hs.num; hintCell = hs.idx; selected = hs.idx; document.getElementById('engine-output').textContent = `🎯 Логический ход: R${((hs.idx / 9) | 0) + 1}C${(hs.idx % 9) + 1} = ${hs.num} (Скрытый одиночка)`; render(); return; }
+  const t0 = performance.now(), res = solveEngine(grid), t1 = performance.now();
+  if (res.solved) for (let i = 0; i < 81; i++) if (grid[i] === 0) { grid[i] = res.board[i]; hintCell = i; selected = i; document.getElementById('stat-time').textContent = `Время: ${(t1 - t0).toFixed(2)} мс`; document.getElementById('stat-nodes').textContent = `Узлы: ${res.nodes}`; document.getElementById('engine-output').textContent = `🔥 Форсированный ход: R${((i / 9) | 0) + 1}C${(i % 9) + 1} = ${res.board[i]}`; render(); return; }
+}
+
+function loadSample() {
+  grid = "100007090030020008009600500005300900010080002600004000300000010040000007007000300".split('').map(Number);
+  given = grid.map(x => x !== 0); hintCell = -1; analyzePosition();
+  document.getElementById('engine-output').textContent = 'Загружен этюд «AI Escargot» (Сложность: Гроссмейстер)'; render();
+}
+
+function clearBoard() {
+  grid.fill(0); given.fill(false); hintCell = -1;
+  document.getElementById('stat-time').textContent = 'Время: 0.0 мс'; document.getElementById('stat-nodes').textContent = 'Узлы: 0';
+  document.getElementById('stat-status').textContent = 'Очищено'; document.getElementById('elo-badge').textContent = 'ELO: —';
+  document.getElementById('engine-output').textContent = 'Поле очищено. Сфоткай или введи задачу.'; render();
+}
+
+render();
+</script>
+</body>
+</html>
