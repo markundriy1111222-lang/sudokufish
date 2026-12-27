@@ -1,0 +1,43 @@
+### Файл 4: `.github/workflows/build.yml`
+```yaml
+name: Build APK
+on: [push]
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+      - uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: '17'
+      - name: Setup Android SDK
+        uses: android-actions/setup-android@v3
+      - name: Build Cordova APK
+        run: |
+          npm install -g cordova
+          cordova create app com.sudokufish.solver Sudokufish
+          rm -rf app/www/*
+          cp -r www/* app/www/
+          cd app
+          cordova platform add android
+          python3 -c '
+          with open("config.xml", "r") as f:
+              c = f.read()
+          perm = """<platform name="android">
+              <config-file parent="/manifest" target="AndroidManifest.xml" xmlns:android="http://schemas.android.com/apk/res/android">
+                  <uses-permission android:name="android.permission.CAMERA" />
+              </config-file>
+          </platform></widget>"""
+          c = c.replace("</widget>", perm)
+          with open("config.xml", "w") as f:
+              f.write(c)
+          '
+          cordova build android
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Sudokufish-APK
+          path: app/platforms/android
