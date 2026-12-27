@@ -1,0 +1,63 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+  <meta name="theme-color" content="#0f172a">
+  <title>Sudokufish 2.0 Vision</title>
+  <link rel="stylesheet" href="style.css">
+  <script src="https://jsdelivr.net"></script>
+</head>
+<body>
+
+<header>
+  <div class="title">♟️ SUDOKUFISH <span class="badge">VISION 2.0</span></div>
+  <div id="elo-badge" class="badge">ELO: —</div>
+</header>
+
+<div class="engine-panel">
+  <div class="engine-stats">
+    <span id="stat-time">Время: 0.0 мс</span>
+    <span id="stat-nodes">Узлы: 0</span>
+    <span id="stat-status">Готов</span>
+  </div>
+  <div class="eval-bar"><div class="eval-fill" id="eval-fill"></div></div>
+  <div class="best-move" id="engine-output">Сфоткай судоку через 📷 или введи вручную</div>
+</div>
+
+<div class="board" id="board"></div>
+
+<div class="controls">
+  <div class="numpad" id="numpad"></div>
+  <div class="actions">
+    <button class="cam-btn" onclick="openCamera()">📷 Скан</button>
+    <button class="primary" onclick="solveFull()">⚡ Решить</button>
+    <button class="hint-btn" onclick="stepHint()">🔍 Ход</button>
+    <button onclick="loadSample()">🎲 Этюд</button>
+    <button onclick="clearBoard()">🗑 Сброс</button>
+  </div>
+</div>
+
+<input type="file" id="file-input" accept="image/*" capture="environment" style="display:none" onchange="handleFileUpload(event)">
+
+<div id="cam-modal">
+  <p class="cam-tip">Совмести границы судоку с зелёной рамкой</p>
+  <div class="cam-wrapper">
+    <video id="video" autoplay playsinline></video>
+    <div class="grid-overlay">
+      <div></div><div></div><div></div>
+      <div></div><div></div><div></div>
+      <div></div><div></div><div></div>
+    </div>
+  </div>
+  <div class="cam-controls">
+    <button class="primary" onclick="captureAndScan()">📸 Распознать</button>
+    <button onclick="document.getElementById('file-input').click()">🖼 Из фото</button>
+    <button class="close-btn" onclick="closeCamera()">✕</button>
+  </div>
+</div>
+
+<canvas id="proc-canvas" style="display:none"></canvas>
+<script src="app.js"></script>
+</body>
+</html>
