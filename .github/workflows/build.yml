@@ -12,8 +12,6 @@ jobs:
         with:
           distribution: 'temurin'
           java-version: '17'
-      - name: Setup Android SDK
-        uses: android-actions/setup-android@v3
       - name: Build Cordova APK
         run: |
           npm install -g cordova
@@ -22,20 +20,9 @@ jobs:
           cp -r www/* app/www/
           cd app
           cordova platform add android
-          python3 -c '
-          with open("config.xml", "r") as f:
-              c = f.read()
-          perm = """<platform name="android">
-              <config-file parent="/manifest" target="AndroidManifest.xml" xmlns:android="http://schemas.android.com/apk/res/android">
-                  <uses-permission android:name="android.permission.CAMERA" />
-              </config-file>
-          </platform></widget>"""
-          c = c.replace("</widget>", perm)
-          with open("config.xml", "w") as f:
-              f.write(c)
-          '
+          sed -i 's|</widget>|<platform name="android"><config-file parent="/manifest" target="AndroidManifest.xml" xmlns:android="http://android.com"><uses-permission android:name="android.permission.CAMERA" /></config-file></platform></widget>|' config.xml
           cordova build android
       - uses: actions/upload-artifact@v4
         with:
           name: Sudokufish-APK
-          path: app/platforms/android
+          path: app/platforms/android/app/build/outputs/apk/debug/app-debug.apk
